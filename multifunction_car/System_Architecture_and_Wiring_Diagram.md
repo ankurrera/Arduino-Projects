@@ -6,7 +6,7 @@ This document contains the **Full Color-Coded Wire Map**, **Breadboard Power Rai
 
 ## ⚡ Breadboard Power Rail Distribution (5V & GND Splitter)
 
-Since 7 modules require power, use a **Mini Breadboard** as a central 5V and GND hub:
+Since 8 modules/sensors require power, use a **Mini Breadboard** as a central 5V and GND hub:
 
 ```
                   ┌──────────────────────────────────────────────┐
@@ -134,6 +134,14 @@ Since 7 modules require power, use a **Mini Breadboard** as a central 5V and GND
 | **GND** | Mini Breadboard ⬛ BLACK Bus (GND) | ⬛ Black |
 | **SDA** | Arduino **`Pin A4 (I2C SDA)`** | 🟢 Green |
 | **SCL** | Arduino **`Pin A5 (I2C SCL)`** | 🟡 Yellow |
+
+---
+
+## 🔌 Full Circuit & Sensor Wiring Schematic
+
+![15-in-1 Super Robot Car Full Circuit & Sensor Wiring Diagram](circuit_diagram.svg)
+
+> Full vector & raster diagrams: [`circuit_diagram.svg`](circuit_diagram.svg) | [`circuit_diagram.png`](circuit_diagram.png)
 
 ---
 

@@ -11,11 +11,14 @@
 
 #include <Arduino.h>
 #include <EEPROM.h>
-#define DECODE_NEC
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
 #include <Servo.h>
-#include <IRremote.hpp>
+
+// Use TinyIRReceiver (INT0 on D2, zero hardware timers) so Timer 2 stays free for ENA/ENB PWM
+#define IR_RECEIVE_PIN 2
+#define NO_LED_FEEDBACK_CODE
+#include <TinyIRReceiver.hpp>
 
 // --- Pin Definitions ---
 // L298N Motor Driver Pins
@@ -73,11 +76,15 @@ bool hazardAlert = false;
 int currentServoAngle = 90;
 
 // Function Declarations
+void setMotorChannel(uint8_t inForward, uint8_t inReverse, uint8_t enPin, int speed);
+void driveDifferential(int leftSpeed, int rightSpeed);
 void stopCar();
 void moveForward();
 void moveBackward();
 void turnLeft();
 void turnRight();
+void curveLeft();
+void curveRight();
 long measureDistanceFast();
 void checkSafetyGuardFast();
 void checkABSAutoBrakingFast();
@@ -115,8 +122,8 @@ void setup() {
   scanServo.attach(SERVO_PIN);
   scanServo.write(90);
 
-  // High-Speed IR Remote Initialization
-  IrReceiver.begin(IR_RECEIVER_PIN, DISABLE_LED_FEEDBACK);
+  // High-Speed NEC IR Receiver Initialization (INT0 on D2, no timer conflict with Timer 2 PWM)
+  initPCIInterruptForTinyIRReceiver();
 
   // Fast I2C LCD Initialization
   Wire.setClock(400000); // Set I2C to Fast Mode (400 kHz)
@@ -177,50 +184,55 @@ void loop() {
   }
 }
 
-// --- Top-Speed Motor Drive Logic (255 PWM) ---
+// --- PWM Motor Drive & Differential Curve Logic (analogWrite on Timer 2 D3/D11) ---
+void setMotorChannel(uint8_t inForward, uint8_t inReverse, uint8_t enPin, int speed) {
+  speed = constrain(speed, -255, 255);
+  if (speed > 0) {
+    digitalWrite(inForward, HIGH);
+    digitalWrite(inReverse, LOW);
+    analogWrite(enPin, speed);
+  } else if (speed < 0) {
+    digitalWrite(inForward, LOW);
+    digitalWrite(inReverse, HIGH);
+    analogWrite(enPin, -speed);
+  } else {
+    digitalWrite(inForward, LOW);
+    digitalWrite(inReverse, LOW);
+    analogWrite(enPin, 0);
+  }
+}
+
+void driveDifferential(int leftSpeed, int rightSpeed) {
+  setMotorChannel(IN1, IN2, ENA, leftSpeed);
+  setMotorChannel(IN3, IN4, ENB, rightSpeed);
+}
+
 void moveForward() {
-  digitalWrite(ENA, HIGH); // Full Power
-  digitalWrite(ENB, HIGH);
-  digitalWrite(IN1, HIGH);
-  digitalWrite(IN2, LOW);
-  digitalWrite(IN3, HIGH);
-  digitalWrite(IN4, LOW);
+  driveDifferential(carSpeed, carSpeed);
 }
 
 void moveBackward() {
-  digitalWrite(ENA, HIGH);
-  digitalWrite(ENB, HIGH);
-  digitalWrite(IN1, LOW);
-  digitalWrite(IN2, HIGH);
-  digitalWrite(IN3, LOW);
-  digitalWrite(IN4, HIGH);
+  driveDifferential(-carSpeed, -carSpeed);
 }
 
 void turnLeft() {
-  digitalWrite(ENA, HIGH);
-  digitalWrite(ENB, HIGH);
-  digitalWrite(IN1, LOW);
-  digitalWrite(IN2, HIGH);
-  digitalWrite(IN3, HIGH);
-  digitalWrite(IN4, LOW);
+  driveDifferential(-carSpeed, carSpeed);
 }
 
 void turnRight() {
-  digitalWrite(ENA, HIGH);
-  digitalWrite(ENB, HIGH);
-  digitalWrite(IN1, HIGH);
-  digitalWrite(IN2, LOW);
-  digitalWrite(IN3, LOW);
-  digitalWrite(IN4, HIGH);
+  driveDifferential(carSpeed, -carSpeed);
+}
+
+void curveLeft() {
+  driveDifferential(carSpeed / 3, carSpeed);
+}
+
+void curveRight() {
+  driveDifferential(carSpeed, carSpeed / 3);
 }
 
 void stopCar() {
-  digitalWrite(ENA, LOW);
-  digitalWrite(ENB, LOW);
-  digitalWrite(IN1, LOW);
-  digitalWrite(IN2, LOW);
-  digitalWrite(IN3, LOW);
-  digitalWrite(IN4, LOW);
+  driveDifferential(0, 0);
 }
 
 // --- High-Precision Fast Distance Sensor (10ms Max Timeout) ---
@@ -287,9 +299,8 @@ void handleInputsFast() {
     else if (cmd == 'S' || cmd == ' ') stopCar();
   }
 
-  if (IrReceiver.decode()) {
-    uint32_t cmd = IrReceiver.decodedIRData.command;
-    IrReceiver.resume();
+  if (TinyIRReceiverDecode() && !(TinyIRReceiverData.Flags & IRDATA_FLAGS_PARITY_FAILED)) {
+    uint8_t cmd = TinyIRReceiverData.Command;
 
     // Instant Mode Switching
     if (cmd == 0x16) setMode(MODE_MANUAL_BT);
@@ -379,8 +390,8 @@ void runLineFollowerFast() {
   int rightLine = digitalRead(LINE_RIGHT_PIN);
 
   if (leftLine == LOW && rightLine == LOW) moveForward();
-  else if (leftLine == HIGH && rightLine == LOW) turnLeft();
-  else if (leftLine == LOW && rightLine == HIGH) turnRight();
+  else if (leftLine == HIGH && rightLine == LOW) curveLeft();
+  else if (leftLine == LOW && rightLine == HIGH) curveRight();
   else stopCar();
 }
 
@@ -424,14 +435,11 @@ void runWallFollowerFast() {
     updateLCDFast("Wall Cruise 15cm", "Dist: " + String(sideDist) + "cm");
   }
 
+  int curveSlow = (carSpeed * 55) / 100;
   if (sideDist < 12) {
-    turnLeft();
-    delay(100);
-    moveForward();
+    driveDifferential(curveSlow, carSpeed);
   } else if (sideDist > 18 && sideDist < 40) {
-    turnRight();
-    delay(100);
-    moveForward();
+    driveDifferential(carSpeed, curveSlow);
   } else if (sideDist >= 40) {
     stopCar();
   } else {

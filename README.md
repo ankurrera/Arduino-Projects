@@ -37,13 +37,14 @@ An ultra-low-latency, high-performance **15-in-1 Smart Robotic Car System** buil
 
 ## ⚡ Technical Features & Innovations
 
-1. **Top Speed 255 PWM & High Torque**: Configured for 100% full-throttle motor drive via L298N H-Bridge logic.
-2. **Zero-Blocking Architecture**: Eliminates `delay()` calls in core processing loops, achieving sub-millisecond execution cycles.
-3. **Flicker-Free Differential LCD Renderer**: Updates `LiquidCrystal_I2C` only when data strings mutate, eliminating bus lag and visual flicker.
-4. **400 kHz Fast I2C Bus**: Accelerated I2C clock speed for rapid telemetry rendering.
-5. **High-Precision Ping with 10ms Fast Timeout**: Optimizes `pulseIn()` distance measurement to prevent loop hangs when target is out of range (< 170cm range cap).
-6. **Gas & Alcohol Hazard Monitoring**: Integrated MQ-2 threshold monitor automatically triggers emergency vehicle lockouts upon gas detection.
-7. **ABS Emergency Braking System**: Hardware safety layer halting manual drive modes if distance drops below 16 cm.
+1. **PWM Differential Drive & Smooth Curve Turning**: Uses hardware `analogWrite()` on `ENA`/`ENB` (`D3`/`D11`) via `driveDifferential()` for full `255` PWM top speed and smooth forward curve steering in autonomous modes.
+2. **Timer-Free NEC IR Decoding (`TinyIRReceiver`)**: Uses `TinyIRReceiver.hpp` on `INT0` (`D2`) with zero hardware timers, keeping AVR Timer 2 (`D3`/`D11`) completely conflict-free for motor PWM.
+3. **Zero-Blocking Architecture**: Eliminates `delay()` calls in core processing loops and wall-following steering, achieving sub-millisecond input responsiveness.
+4. **Flicker-Free Differential LCD Renderer**: Updates `LiquidCrystal_I2C` only when data strings mutate, eliminating bus lag and visual flicker.
+5. **400 kHz Fast I2C Bus**: Accelerated I2C clock speed for rapid telemetry rendering.
+6. **High-Precision Ping with 10ms Fast Timeout**: Optimizes `pulseIn()` distance measurement to prevent loop hangs when target is out of range (< 170cm range cap).
+7. **Gas & Alcohol Hazard Monitoring**: Integrated MQ-2 threshold monitor automatically triggers emergency vehicle lockouts upon gas detection.
+8. **ABS Emergency Braking System**: Hardware safety layer halting manual drive modes if distance drops below 16 cm.
 
 ---
 
@@ -53,12 +54,12 @@ An ultra-low-latency, high-performance **15-in-1 Smart Robotic Car System** buil
 | :--- | :--- | :--- | :--- |
 | **Mode 1** | `MODE_MANUAL_BT` | Bluetooth (Serial ASCII) | Manual remote control via smartphone app or PC terminal. |
 | **Mode 2** | `MODE_VOICE` | Voice Command over BT | Voice-activated movement (`Forward`, `Back`, `Left`, `Right`, `Stop`). |
-| **Mode 3** | `MODE_IR_REMOTE` | TSOP IR Receiver (NEC) | Gaming remote directional drive. |
+| **Mode 3** | `MODE_IR_REMOTE` | TSOP IR Receiver (NEC) | Gaming remote directional drive (`TinyIRReceiver` via `INT0` on `D2`). |
 | **Mode 4** | `MODE_OBSTACLE_AVOID` | HC-SR04 + Servo Tower | Autonomous obstacle detection, panning scan, and path selection. |
-| **Mode 5** | `MODE_LINE_FOLLOWER` | Dual IR Floor Sensors | Fast line tracking along dark floor guides. |
+| **Mode 5** | `MODE_LINE_FOLLOWER` | Dual IR Floor Sensors | Smooth differential curve tracking (`curveLeft`/`curveRight`) along dark floor guides. |
 | **Mode 6** | `MODE_RADAR_SWEEP` | Servo + Distance Telemetry | 180° pan distance mapping, broadcasting serial coordinate pairs. |
 | **Mode 7** | `MODE_CLIFF_GUARD` | Dual IR Floor Sensors | Edge/drop-off detection preventing falls from tables or staircases. |
-| **Mode 8** | `MODE_WALL_FOLLOWER` | Servo @ 30° + Ultrasonic | Parallel wall-cruising holding a 15cm distance offset. |
+| **Mode 8** | `MODE_WALL_FOLLOWER` | Servo @ 30° + Ultrasonic | Non-blocking differential wall-cruising holding a 15cm distance offset. |
 | **Mode 9** | `MODE_SECURITY_ALARM`| HC-SR04 Motion Detection | Perimeter intrusion detection with alarm alert routines. |
 
 ---
@@ -144,7 +145,14 @@ An ultra-low-latency, high-performance **15-in-1 Smart Robotic Car System** buil
 
 ---
 
-## 📐 System Architecture Diagram
+## 📐 Full Circuit Diagram & System Architecture
+
+![15-in-1 Super Robot Car Full Circuit & Sensor Wiring Diagram](multifunction_car/circuit_diagram.svg)
+
+> 📄 Download / view full schematic: [`multifunction_car/circuit_diagram.svg`](multifunction_car/circuit_diagram.svg) | [`multifunction_car/circuit_diagram.png`](multifunction_car/circuit_diagram.png)
+
+<details>
+<summary>View System Architecture Flowchart (Mermaid)</summary>
 
 ```mermaid
 flowchart TB
@@ -211,6 +219,8 @@ flowchart TB
     end
 ```
 
+</details>
+
 ---
 
 ## 🛠️ Software Setup & Installation
@@ -219,11 +229,11 @@ flowchart TB
 Install the following libraries via the **Arduino Library Manager** (`Ctrl+Shift+I` / `Cmd+Shift+I`):
 1. **`LiquidCrystal_I2C`** by Frank de Brabander
 2. **`Servo`** (Standard Arduino Library)
-3. **`IRremote`** by Armin Joachimsmeyer (v4.x+)
+3. **`IRremote`** by Armin Joachimsmeyer (`v4.x+`, using `TinyIRReceiver.hpp` for timer-free NEC decoding on `D2`)
 4. **`Wire`** & **`EEPROM`** (Built-in)
 
 ### Compiling & Flashing
-1. Open [`multifunction_car/multifunction_car.ino`](multifunction_car/multifunction_car.ino) in Arduino IDE.
+1. Open [`multifunction_car/multifunction_car.ino`](multifunction_car/multifunction_car.ino) in Arduino IDE (or compile via `arduino-cli`).
 2. Select Board: **Arduino Uno**.
 3. Select the target COM / Serial Port.
 4. **Disconnect HC-05 RX/TX pins (D0/D1)** temporarily during uploading to prevent Serial conflict.
@@ -238,7 +248,10 @@ Install the following libraries via the **Arduino Library Manager** (`Ctrl+Shift
 Arduino-Projects/
 ├── README.md
 └── multifunction_car/
+    ├── README.md
     ├── multifunction_car.ino
+    ├── circuit_diagram.svg
+    ├── circuit_diagram.png
     ├── System_Architecture_and_Wiring_Diagram.md
     ├── 15-in-1_Super_Robot_Car_User_and_Testing_Guide.docx
     └── 7-in-1_Smart_Robot_Car_User_and_Testing_Guide.docx
